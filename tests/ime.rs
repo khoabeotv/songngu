@@ -741,3 +741,22 @@ fn an_app_that_refreshes_its_text_late_keeps_the_word_and_the_flip() {
     assert!(app.doc.ends_with(" tiếng việt"), "{}", app.doc);
     assert!(s.take_direct_broke().is_none() && !s.blind);
 }
+
+#[test]
+fn typing_on_after_deleting_into_the_last_word_continues_that_word() {
+    // Chặn phím, ô không cho đọc chữ: bộ gõ tự theo dõi phần chưa xoá của từ vừa gõ. "kibna " + 3 Backspace còn "kib"
+    // ngay trước con trỏ, gõ "ana" là gõ tiếp vào nó ("kibana"), không phải từ mới "ana" -> "ân". Người gõ mũ muộn
+    // ("phanaf" -> "phần") thì "ana" đứng riêng ra "ân".
+    let (vn, en) = lex();
+    let cfg = Config { late_penalty: 1.0, adapt: false, ..Config::default() };
+    for mode in ["replace", "blind", "opaque"] {
+        let mut s = Session::new(Engine::new(vn, en, cfg.clone()));
+        s.blind = mode == "blind";
+        let mut app = App { opaque: mode == "opaque", ..Default::default() };
+        app.run(&mut s, "kibna <<<ana, havna, <<<<ana staus <<<tus nguoi <<wif ");
+        assert_eq!(app.doc, "kibana, havana status người ", "{mode}");
+        // phần còn lại là từ Việt cũng gõ tiếp được; từ Việt gõ mũ muộn vẫn ra như cũ
+        app.run(&mut s, "tieengs <<<n ana bana phanaf ");
+        assert_eq!(app.doc, "kibana, havana status người tiến ân bân phần ", "{mode}");
+    }
+}

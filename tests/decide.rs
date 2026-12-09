@@ -106,6 +106,30 @@ fn type_raw(e: &mut Engine, text: &str) -> String {
 }
 
 #[test]
+fn a_start_no_syllable_can_have_keeps_the_whole_word() {
+    // "kib", "cab", "hav" không mở đầu được âm tiết Việt nào: cả từ giữ phím gốc, không phím sau nào đặt dấu vào đuôi,
+    // dù "ana", "bana" đứng riêng là "ân", "bân" với người gõ mũ muộn (phanaf -> phần).
+    let (vn, en) = lex();
+    for cfg in [Config::default(), Config { late_penalty: 1.0, adapt: false, ..Config::default() }] {
+        for w in ["kibana", "cabana", "havana", "jenkins", "postgres", "debian"] {
+            let mut e = Engine::new(vn, en, cfg.clone());
+            let mut dead = false;
+            for (i, k) in w.chars().enumerate() {
+                let v = e.key(k);
+                dead |= v.vn_p.is_none();
+                if dead {
+                    assert!(v.vn_p.is_none() && v.text == w[..=i], "{w} at {}: {v:?}", &w[..=i]);
+                }
+            }
+            assert!(dead, "{w}");
+            assert_eq!(e.commit().text, w);
+        }
+        let mut e = Engine::new(vn, en, cfg.clone());
+        assert_eq!(type_raw(&mut e, "bana phanaf"), "bân phần", "{cfg:?}");
+    }
+}
+
+#[test]
 fn valid_syllables_missing_from_the_frequency_list_are_still_vietnamese() {
     // đờ, xuê, giúm: đúng luật nhưng danh sách tần suất (phụ đề) và corpus đều không có; sai luật (khă) thì giữ phím
     let (vn, en) = lex();

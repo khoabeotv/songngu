@@ -104,10 +104,12 @@ struct Retype {
     alt: String,
 }
 
-/// Đang xoá dần một từ đã chốt (đã xoá hết dấu ngăn cách sau nó): còn `left` chữ nữa là hết từ.
+/// Đang xoá dần một từ đã chốt (đã xoá hết dấu ngăn cách sau nó).
 struct Deleting {
-    retype: Retype,
-    left: usize,
+    /// Phần còn lại của từ, ngay trước con trỏ: không đọc được chữ trong app thì gõ tiếp là gõ vào nó.
+    left: String,
+    /// Xoá hết thì gõ lại ra phương án kia (từ còn phân vân).
+    retype: Option<Retype>,
 }
 
 /// Một từ bộ gõ đã đưa vào app, để Esc sửa được cả khi con trỏ quay lại sau nó: biết đúng phương án còn lại
@@ -694,8 +696,11 @@ impl<'a> Session<'a> {
             self.auto_flip = None;
             self.untracked = !self.blind && before.is_none();
             let candidate = if self.trusting() {
-                // không đọc được chữ: đã xoá hết dấu ngăn cách sau từ vừa gõ thì từ đó đang ngay trước con trỏ
-                self.tail.as_ref().filter(|t| t.seps.is_empty()).map(|t| (t.word.clone(), self.eng.last_context()))
+                // không đọc được chữ: đã xoá hết dấu ngăn cách sau từ vừa gõ thì từ đó (hoặc phần chưa xoá của nó) đang
+                // ngay trước con trỏ. Bắt đầu từ mới thì engine chỉ thấy phần gõ thêm: "kibna " + 3 Backspace + "ana"
+                // thành "kib" + "ân".
+                let glued = self.tail.as_ref().filter(|t| t.seps.is_empty()).map(|t| t.word.clone());
+                glued.or_else(|| self.deleting.as_ref().map(|d| d.left.clone())).map(|w| (w, self.eng.last_context()))
             } else {
                 before.filter(|_| reopen_ok).and_then(trailing_word)
             };
@@ -762,19 +767,17 @@ impl<'a> Session<'a> {
                     t.seps.pop();
                     self.tail = Some(t);
                 }
-                // xoá vào chính từ vừa gõ: đếm để biết lúc xoá hết
+                // xoá vào chính từ vừa gõ: theo dõi phần còn lại
                 Some(t) => {
-                    self.deleting = t.alt.filter(|_| t.unsure).map(|alt| Deleting {
-                        left: t.word.chars().count(),
-                        retype: Retype { shown: t.word, alt },
-                    });
+                    let retype = t.alt.filter(|_| t.unsure).map(|alt| Retype { shown: t.word.clone(), alt });
+                    self.deleting = Some(Deleting { left: t.word, retype });
                 }
                 None => {}
             }
             if let Some(d) = self.deleting.as_mut() {
-                d.left -= 1;
-                if d.left == 0 {
-                    self.retype = self.deleting.take().map(|d| d.retype);
+                d.left.pop();
+                if d.left.is_empty() {
+                    self.retype = self.deleting.take().and_then(|d| d.retype);
                 }
             }
             a.pass = true;
