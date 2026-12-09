@@ -224,7 +224,7 @@ pub struct Session<'a> {
     ending: bool,
     /// Phương án kia hết câu hợp hơn ngần này lần thì đổi ("người quay as" + Enter -> "người quay á"). 0 tắt.
     pub end_ratio: f64,
-    /// Ngữ cảnh vừa mất (`commit_all`, `lose_track`): từ sau lấy lại ngữ cảnh từ chữ trước con trỏ nếu đọc được
+    /// Ngữ cảnh vừa mất (`commit_all`): từ sau lấy lại ngữ cảnh từ chữ trước con trỏ nếu đọc được
     /// (`Engine::resume`).
     resync: bool,
     /// Tắt `resync` (để đo).
@@ -360,12 +360,13 @@ impl<'a> Session<'a> {
     }
 
     /// Sau mỗi lần engine chốt một từ: ghi nhật ký, nhớ từ (nếu có phương án khác) để Esc sửa lại sau này.
-    fn committed(&mut self, v: &View) {
+    /// `chosen`: người dùng đã tự chọn thứ tiếng của từ (lật lúc đang gõ, gõ lại từ vừa xoá).
+    fn committed(&mut self, v: &View, chosen: bool) {
         self.log_word(v);
         if v.differs() {
             let alt = if v.lang == Lang::Vn { v.en_text.clone() } else { v.vn_text.clone() };
             let prev = self.eng.last_context().unwrap_or_else(|| START.into());
-            let contested = self.uncertain(v);
+            let contested = chosen || self.uncertain(v);
             self.stats.unsure += usize::from(contested);
             self.history.push_back(Recent { text: v.text.clone(), alt, prev, contested });
             if self.history.len() > HISTORY {
@@ -424,20 +425,6 @@ impl<'a> Session<'a> {
             Some(b) if !self.blind => b.ends_with(s),
             _ => self.trusting(),
         }
-    }
-
-    /// Mất dấu chữ đã để lại (con trỏ đã đi): kết thúc từ đang gõ, không thay gì nữa.
-    fn lose_track(&mut self) {
-        if !self.eng.is_empty() {
-            let v = self.eng.commit();
-            self.committed(&v);
-        }
-        self.auto_flip = None;
-        self.shown.clear();
-        self.tail = None;
-        self.forget_retype();
-        self.eng.separator('\n');
-        self.resync = true;
     }
 
     fn forget_retype(&mut self) {
@@ -501,8 +488,12 @@ impl<'a> Session<'a> {
     /// Chốt từ đang gõ (chữ cuối cùng có thể khác chữ đang hiện), có thể đổi từ trước còn phân vân.
     fn commit_word(&mut self, a: &mut Action) {
         self.forget_retype();
+        // Người dùng đã tự chọn thứ tiếng (lật lúc đang gõ, gõ lại từ vừa xoá): chốt đúng chữ đó, không để khả năng hết
+        // câu (Enter, ? !) hay từ sau đổi lại, như từ đã lật bằng Backspace (`flip_tail`).
+        let chosen = self.eng.forced().is_some();
         let v = self.eng.commit();
-        let v = if std::mem::take(&mut self.ending) { self.end_check(v) } else { v };
+        let ending = std::mem::take(&mut self.ending);
+        let v = if ending && !chosen { self.end_check(v) } else { v };
         self.auto_flip = None;
         let next = canon(&v.text);
         let flip_prev = self.tail.as_ref().and_then(|t| {
@@ -536,9 +527,9 @@ impl<'a> Session<'a> {
                 self.show(a, text);
             }
         }
-        self.committed(&v);
+        self.committed(&v, chosen);
         self.shown.clear();
-        let doubt = if self.doubtful(&v) { doubt_of(&v) } else { None };
+        let doubt = if !chosen && self.doubtful(&v) { doubt_of(&v) } else { None };
         let unsure = self.uncertain(&v) || (self.eng.last_both_real() && self.within(&v, self.backspace_ratio));
         self.stats.backspace_flippable += usize::from(unsure);
         let alt = v.differs().then(|| if v.lang == Lang::Vn { v.en_text.clone() } else { v.vn_text.clone() });
@@ -616,18 +607,18 @@ impl<'a> Session<'a> {
             if !before.is_some_and(|b| b.ends_with(&exp)) {
                 let lower = |s: &str| s.to_lowercase();
                 if !self.rewrote {
-                    self.lose_track();
+                    self.commit_all();
                 } else if ignored.is_some_and(|i| before.is_some_and(|b| b.ends_with(&i))) {
                     self.direct_failed(REASON_IGNORED);
                 } else if before.is_some_and(|b| lower(b).ends_with(&lower(&exp))) {
                     // chỉ khác chữ hoa (macOS tự viết hoa đầu câu): app vẫn thay chữ đúng
-                    self.lose_track();
+                    self.commit_all();
                 } else {
                     self.direct_misses += 1;
                     if self.direct_misses >= DIRECT_MISS_LIMIT {
                         self.direct_failed(REASON_MISMATCH);
                     } else {
-                        self.lose_track();
+                        self.commit_all();
                     }
                 }
                 reopen_ok = false;
@@ -778,6 +769,8 @@ impl<'a> Session<'a> {
                 d.left.pop();
                 if d.left.is_empty() {
                     self.retype = self.deleting.take().and_then(|d| d.retype);
+                    // từ đã xoá hết khỏi app: từ gõ sau đó đi sau từ trước nó
+                    self.eng.drop_last();
                 }
             }
             a.pass = true;
@@ -934,15 +927,16 @@ impl<'a> Session<'a> {
         self.blind = true;
         self.direct_broke = Some(reason);
         self.direct_misses = 0;
-        self.lose_track();
+        self.commit_all();
     }
 
-    /// Kết thúc mọi thứ đang theo dõi (mất focus, click chuột): chữ đã nằm trong app, chỉ chốt từ. Con trỏ có thể đã
-    /// sang chỗ khác, nên ngữ cảnh bắt đầu lại như đầu câu.
+    /// Kết thúc mọi thứ đang theo dõi (mất focus, click chuột, con trỏ đã đi): chữ đã nằm trong app, chỉ chốt từ, không
+    /// thay gì nữa. Con trỏ có thể đã sang chỗ khác, nên ngữ cảnh bắt đầu lại như đầu câu.
     pub fn commit_all(&mut self) {
         if !self.eng.is_empty() {
+            let chosen = self.eng.forced().is_some();
             let v = self.eng.commit();
-            self.committed(&v);
+            self.committed(&v, chosen);
         }
         self.auto_flip = None;
         self.shown.clear();

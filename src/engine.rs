@@ -686,6 +686,14 @@ impl<'a> Engine<'a> {
         self.last.as_ref().map(|l| l.prev.clone())
     }
 
+    /// Từ vừa chốt đã bị xoá hết khỏi app: từ trước lại là ngữ cảnh của từ gõ sau, từ đã xoá không còn lật hay tính vào
+    /// thói quen gõ. Chỉ đổi từ trước; tiếng gần đây vẫn tính từ đó.
+    pub fn drop_last(&mut self) {
+        if let Some(l) = self.last.take() {
+            self.set_prev(l.prev);
+        }
+    }
+
     /// Thứ tiếng đang ép cho từ đang gõ (`toggle_current`, `set_force`).
     pub fn forced(&self) -> Option<Lang> {
         self.force

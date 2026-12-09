@@ -425,6 +425,53 @@ fn deleting_a_finished_doubtful_word_and_typing_it_again_gives_the_other_one() {
 }
 
 #[test]
+fn a_word_the_user_flipped_stays_flipped_when_the_message_is_sent() {
+    // Ngữ cảnh "xin visa": engine chọn "visa", người dùng lật sang "vía" (gõ lại từ vừa xoá, Shift+Esc, Backspace sau
+    // dấu cách). Enter, ? ngay sau từ, dấu cách rồi Enter hay từ sau không được đổi lại thành "visa" (khả năng hết câu,
+    // từ sau). Lỗi cũ: "trộm dias", xoá rồi gõ lại ra "día", Enter gửi đi "trộm dias".
+    let (vn, en) = lex();
+    for mode in ["replace", "blind", "opaque"] {
+        let fresh = || {
+            let mut s = Session::new(Engine::new(vn, en, Config::default()).with_context(ctx()));
+            s.blind = mode == "blind";
+            (s, App { opaque: mode == "opaque", ..Default::default() })
+        };
+        let (mut s, mut app) = fresh();
+        assert_eq!(app.run(&mut s, "xin visa|").doc, "xin visa", "{mode}: engine tự chọn visa");
+        for (flip, flipped) in [
+            ("xin visa<<<<visa", "xin vía"),
+            ("xin visa^", "xin vía"),
+            // từ đã chốt: Backspace lật, Backspace ngay sau trả lại và xoá dấu cách, xoá nốt từ rồi gõ lại
+            ("xin visa <<<<<<visa", "xin vía"),
+            ("xin visa <", "xin vía "),
+        ] {
+            let (mut s, mut app) = fresh();
+            assert_eq!(app.run(&mut s, flip).doc, flipped, "{mode}: {flip}");
+            for end in ["|", "?", " |", ", ", " roofi "] {
+                let (mut s, mut app) = fresh();
+                let keys = format!("{flip}{end}");
+                let want = format!("{flipped}{}", end.replace('|', "").replace("roofi", "rồi"));
+                assert_eq!(app.run(&mut s, &keys).doc, want, "{mode}: {keys}");
+            }
+        }
+        // gõ lại sau khi xoá hết từ đã chốt: nhớ "vía" sau "xin", không phải sau từ đã xoá
+        let (mut s, mut app) = fresh();
+        app.run(&mut s, "xin visa <<<<<<visa ");
+        let saved = s.eng.memory().save();
+        assert!(saved.contains("pair\txin\tvia1\t1\n") && !saved.contains("pair\tvisa\t"), "{mode}: {saved}");
+    }
+    // đúng câu đã báo, với mô hình thật (không có thì bỏ qua)
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("models/model.bin");
+    let Ok((vn, en, ctx)) = songngu::open_model(&path) else { return };
+    for mode in ["replace", "blind", "opaque"] {
+        let mut s = Session::new(Engine::new(&vn, &en, Config::default()).with_context(&ctx));
+        s.blind = mode == "blind";
+        let mut app = App { opaque: mode == "opaque", ..Default::default() };
+        assert_eq!(app.run(&mut s, "troojm dias<<<<dias|").doc, "trộm día", "{mode}");
+    }
+}
+
+#[test]
 fn retyping_a_sure_word_keeps_it() {
     for mut s in [session(), blind()] {
         let mut app = App::default();
