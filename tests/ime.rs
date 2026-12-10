@@ -689,6 +689,31 @@ fn two_swapped_keys_still_give_the_vietnamese_word() {
 }
 
 #[test]
+fn fw_stays_fw_at_any_word_end() {
+    // báo lỗi: "fw" (firewall) thành "ừ" khi chốt bằng dấu cách, dấu câu hay Enter
+    for mut s in [session(), blind()] {
+        let mut app = App::default();
+        assert_eq!(app.run(&mut s, "fw Fw, fw. fw|").doc, "fw Fw, fw. fw");
+        let mut app = App::default();
+        assert_eq!(app.run(&mut s, "uwf wf, uwmf|").doc, "ừ ừ, ừm");
+    }
+    // câu thật trong typing-log, với mô hình đầy đủ
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("models/model.bin");
+    let Ok((vn, en, ctx)) = songngu::open_model(&path) else {
+        eprintln!("bỏ qua: không có {}", path.display());
+        return;
+    };
+    let mut s = Session::new(Engine::new(&vn, &en, Config::default()).with_context(&ctx));
+    let mut app = App::default();
+    app.run(&mut s, "bajn giao ddi conf fw owr openstack, khoong chawjn fw|");
+    assert_eq!(app.doc, "bạn giao đi còn fw ở openstack, không chặn fw");
+    let mut app = App::default();
+    assert_eq!(app.run(&mut s, "fw ").doc, "fw ");
+    let mut app = App::default();
+    assert_eq!(app.run(&mut s, "uwf, conf wf thif sao|").doc, "ừ, còn ừ thì sao");
+}
+
+#[test]
 fn the_last_word_of_a_message_prefers_the_option_that_ends_sentences() {
     // "as" gần như không bao giờ đứng cuối câu, "á" thì hay: Enter (hoặc ? !) ngay sau từ, hay sau dấu cách rồi Enter
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("models/model.bin");

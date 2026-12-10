@@ -56,6 +56,22 @@ fn converts_and_keeps() {
 }
 
 #[test]
+fn a_tone_key_typed_first_is_a_letter() {
+    // fw (firewall, forward) không phải âm tiết, nhưng sửa gõ đảo từng đảo thành wf = "ừ": phím thanh gõ đầu từ là chữ cái
+    for w in ["fw", "Fw", "jw", "fwd"] {
+        assert_eq!(type_text(w), w);
+    }
+    // thanh gõ sau nguyên âm (hoặc w đứng riêng là ư), phụ âm đầu s/x vẫn là tiếng Việt
+    for (k, want) in [("uwf", "ừ"), ("wf", "ừ"), ("Uwf", "Ừ"), ("uwmf", "ừm"), ("wr", "ử"), ("nhw", "như"), ("sw", "sư"), ("swr", "sử"), ("xwr", "xử")] {
+        assert_eq!(type_text(k), want, "{k}");
+    }
+    // đảo phím khác vẫn sửa: thanh không ở đầu từ (lfa, hfa), phím đầu vẫn là chữ sau khi đảo (rtuowcs)
+    for (k, want) in [("nyaf", "này"), ("lfa", "là"), ("hfa", "hà"), ("rtuowcs", "trước")] {
+        assert_eq!(type_text(k), want, "{k}");
+    }
+}
+
+#[test]
 fn decides_before_the_word_ends() {
     // "mẻ" hiếm nên "mer" đã hiện tiếng Anh; muộn nhất tới "g" (hết đường tiếng Việt)
     assert!(settled_at("khoong", "merge", Lang::En) <= 4);

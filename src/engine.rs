@@ -429,8 +429,9 @@ impl<'a> Engine<'a> {
             let Some(u) = mix(self.ctx.and_then(|x| x.vn.word_prob(&s, t)), self.vn.word_prob(&s, t), self.mu()) else {
                 continue;
             };
-            // đổi dấu thanh giữa chừng (xof -> oxf "ò") không phải một từ gõ đúng bị đảo phím
-            if c.undone || c.odd > 0 {
+            // đổi dấu thanh giữa chừng (xof -> oxf "ò") không phải một từ gõ đúng bị đảo phím. Phím thanh gõ đầu từ là
+            // chữ cái (fw, fa: viết tắt), không đảo thành dấu (ừ, à); người gõ Telex đặt thanh sau nguyên âm (uwf, wf).
+            if c.undone || c.odd > 0 || (i == 0 && c.tone_from(1)) {
                 continue;
             }
             let text = c.render(self.cfg.modern);

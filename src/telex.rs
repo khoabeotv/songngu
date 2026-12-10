@@ -341,6 +341,11 @@ impl Composer {
         }
     }
 
+    /// Phím thứ `key` (từ 0) đang đặt dấu thanh.
+    pub fn tone_from(&self, key: usize) -> bool {
+        self.tone_key == Some(key)
+    }
+
     /// Âm tiết chưa thanh, chữ thường.
     pub fn toneless(&self) -> Vec<char> {
         self.letters.iter().map(|l| l.ch).collect()
